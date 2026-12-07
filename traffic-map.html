@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Route Traffic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: calm night dashboard you glance at before heading out.
+IDEA: a highway sign at night; one big number, route lines that glow.
+PICTURE: the full-screen live traffic map, route colored by Google's speed data.
+COLOUR and TYPE: near-black asphalt, neon cyan route, Google's green/amber/red; Overpass (highway lettering).
+LAYOUT: map fills the screen; a bottom card holds the time, leave-time chips and alternates.
+*/
+:root{
+  --bg:#0a0d14;--panel:rgba(14,18,28,.94);--line:#232a3a;--ink:#eef2f8;--dim:#93a0b8;
+  --cyan:#29e6ff;--alt:#a48bff;--go:#22e58a;--slow:#ffb020;--jam:#ff3b5c;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font:16px/1.45 Overpass,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+#map{position:fixed;inset:0;background:radial-gradient(ellipse at 40% 30%,#121a2a,#0a0d14 70%)}
+.top{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;align-items:center;gap:8px;
+  padding:calc(env(safe-area-inset-top) + 10px) max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left));
+  background:linear-gradient(#0a0d14ee,#0a0d1400)}
+.top h1{margin:0;font-size:18px;font-weight:800;letter-spacing:.2px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top h1 small{display:block;font-size:12px;font-weight:400;color:var(--dim)}
+.ib{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);
+  display:grid;place-items:center;cursor:pointer}
+.ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib.spin svg{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ib.spin svg{animation:none}}
+.ib:focus-visible,.chip:focus-visible,.alt:focus-visible,.btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+.sheet{position:fixed;z-index:5;left:0;right:0;bottom:0;max-height:62dvh;overflow:auto;
+  background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+  padding:14px max(16px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 14px) max(16px,env(safe-area-inset-left));
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+@media(min-width:760px){.sheet{left:16px;right:auto;bottom:16px;width:380px;border-radius:18px;border:1px solid var(--line);max-height:calc(100dvh - 110px)}}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+@media(min-width:760px){.grab{display:none}}
+.big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.big b{font-size:clamp(44px,13vw,60px);line-height:1;font-weight:800;color:var(--cyan);
+  text-shadow:0 0 18px rgba(41,230,255,.35);white-space:nowrap}
+.pill{font-size:14px;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap;background:#1a2233}
+.pill.go{color:var(--go)}.pill.slow{color:var(--slow)}.pill.jam{color:var(--jam)}
+.meta{color:var(--dim);font-size:14px;margin-top:6px}
+.meta span{white-space:nowrap}
+.via{font-weight:600;margin-top:4px}
+h2{font-size:13px;font-weight:600;color:var(--dim);margin:16px 0 8px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.chip{flex:none;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:#121826;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed=true]{border-color:var(--cyan);color:var(--cyan);background:#0f2330}
+.alts{display:grid;gap:8px}
+.alt{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:52px;
+  padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:#121826;cursor:pointer;text-align:left;width:100%}
+.alt[aria-pressed=true]{border-color:var(--cyan)}
+.alt i{width:10px;height:10px;border-radius:50%;background:var(--alt)}
+.alt[aria-pressed=true] i{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.alt .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alt .n small{display:block;font-weight:400;color:var(--dim);font-size:13px}
+.alt .t{font-weight:800;font-size:18px;white-space:nowrap;text-align:right}
+.alt .t small{display:block;font-weight:400;font-size:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--dim);margin-top:14px}
+.legend span::before{content:"";display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
+.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--dim);margin-top:12px}
+.tog{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--cyan)}
+.msg{padding:10px 12px;border-radius:12px;background:#2a1520;color:#ffc2cd;font-size:14px;margin-top:10px}
+.msg:empty{display:none}
+
+dialog{border:1px solid var(--line);border-radius:18px;background:#0f141f;color:var(--ink);
+  width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h3{margin:0 0 4px;font-size:22px}
+label{display:block;font-weight:600;margin:16px 0 6px}
+.field{display:flex;gap:8px}
+input[type=text],input[type=password]{flex:1;width:100%;min-height:44px;font-size:16px;padding:8px 12px;border-radius:10px;
+  border:1px solid var(--line);background:#0a0d14}
+input:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+.hint{font-size:13px;color:var(--dim);margin:6px 0 0}
+.hint code{color:var(--ink)}
+.row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:20px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:#121826;cursor:pointer;font-weight:600}
+.btn.pri{background:var(--cyan);color:#04121a;border-color:var(--cyan)}
+.btn.warn{color:var(--jam)}
+.empty{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--dim);z-index:1}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+</style>
+</head>
+<body>
+<div id="map" aria-label="Route traffic map"></div>
+<div class="empty" id="empty"><div><b>Add your Google Maps key to see live traffic</b>Tap the gear at the top right.</div></div>
+
+<header class="top">
+  <h1>Route traffic<small id="sub">Start to destination</small></h1>
+  <button class="ib" id="refresh" aria-label="Refresh traffic" title="Refresh">
+    <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+  </button>
+  <button class="ib" id="gear" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+
+<section class="sheet" id="sheet" aria-live="polite">
+  <div class="grab"></div>
+  <div class="big"><b id="dur">--</b><span class="pill" id="delay" hidden></span></div>
+  <div class="via" id="via">Waiting for a key</div>
+  <div class="meta" id="meta"></div>
+  <div class="msg" id="msg"></div>
+
+  <h2>Leave</h2>
+  <div class="chips" id="chips"></div>
+
+  <h2 id="altsH" hidden>Routes</h2>
+  <div class="alts" id="alts"></div>
+
+  <div class="legend">
+    <span style="--c:var(--go)">Moving</span>
+    <span style="--c:var(--slow)">Slow</span>
+    <span style="--c:var(--jam)">Jammed</span>
+  </div>
+  <div class="foot">
+    <span id="upd">Not updated yet</span>
+    <label class="tog" style="margin:0;font-weight:400"><input type="checkbox" id="auto"> Auto-refresh every 5 min</label>
+  </div>
+  <div class="foot"><span id="usage"></span></div>
+</section>
+
+<dialog id="dlg">
+  <form id="form" method="dialog">
+    <h3>Settings</h3>
+    <p class="hint">Saved only in this browser on this device. Nothing here is sent anywhere except to Google when the map loads.</p>
+
+    <label for="key">Google Maps API key</label>
+    <div class="field">
+      <input type="password" id="key" autocomplete="off" spellcheck="false" placeholder="AIza...">
+      <button type="button" class="btn" id="show">Show</button>
+    </div>
+    <p class="hint">Restrict this key in Google Cloud: Application restrictions, Websites, add your GitHub Pages address such as <code>https://yourname.github.io/*</code>. API restrictions: Maps JavaScript API and Routes API only.</p>
+
+    <label for="start">Start address</label>
+    <input type="text" id="start" autocomplete="off" placeholder="Street, city, state">
+
+    <label for="dest">Destination address</label>
+    <input type="text" id="dest" autocomplete="off" placeholder="Street, city, state">
+    <p class="hint">Both addresses stay in this browser only. They are not part of the page file.</p>
+
+    <div class="row">
+      <button type="button" class="btn warn" id="forget">Forget key</button>
+      <button type="button" class="btn" id="cancel">Cancel</button>
+      <button type="submit" class="btn pri" id="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+{
+const LEAVE = [0,15,30,60,120];
+const SPEED = {NORMAL:'#22e58a', SLOW:'#ffb020', TRAFFIC_JAM:'#ff3b5c'};
+const AUTO_MS = 5*60*1000;
+const $ = id => document.getElementById(id);
+
+const store = {
+  get(k){try{return localStorage.getItem('dh.'+k)||''}catch(e){return ''}},
+  set(k,v){try{v?localStorage.setItem('dh.'+k,v):localStorage.removeItem('dh.'+k)}catch(e){}}
+};
+
+let map=null, traffic=null, drawn=[], routes=[], sel=0, leave=null, timer=null, busy=false, mapsLoading=false;
+
+/* ---------- helpers ---------- */
+const secs = s => parseInt(String(s||'0').replace('s',''),10)||0;
+const fmtDur = s => { const m=Math.round(s/60); return m<60? m+' min' : Math.floor(m/60)+' hr '+(m%60)+' min'; };
+const fmtTime = d => d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+const miles = m => (m/1609.344).toFixed(1)+' mi';
+const esc = s => String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function decode(str){
+  let i=0,lat=0,lng=0,out=[];
+  while(i<str.length){
+    let b,sh=0,r=0; do{b=str.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32); lat+=(r&1)?~(r>>1):(r>>1);
+    sh=0;r=0; do{b=str.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32); lng+=(r&1)?~(r>>1):(r>>1);
+    out.push({lat:lat/1e5,lng:lng/1e5});
+  }
+  return out;
+}
+
+function leaveDate(min){
+  return min ? new Date(Date.now()+min*60000) : null;
+}
+
+function bumpUsage(kind){
+  const d=new Date(), k='use.'+d.getFullYear()+'-'+(d.getMonth()+1);
+  let u={}; try{u=JSON.parse(store.get(k)||'{}')}catch(e){}
+  u[kind]=(u[kind]||0)+1; store.set(k, JSON.stringify(u)); showUsage();
+}
+function showUsage(){
+  const d=new Date(), k='use.'+d.getFullYear()+'-'+(d.getMonth()+1);
+  let u={}; try{u=JSON.parse(store.get(k)||'{}')}catch(e){}
+  $('usage').textContent = 'This month on this device: '+(u.map||0)+' map loads, '+(u.route||0)+' traffic lookups';
+}
+
+function setMsg(t){ $('msg').textContent = t||''; }
+
+/* ---------- chips ---------- */
+function renderChips(){
+  $('chips').innerHTML = LEAVE.map((t,i)=>{
+    const label = !t ? 'Now' : t<60 ? 'In '+t+' min' : 'In '+(t/60)+' hr';
+    return `<button class="chip" data-i="${i}" aria-pressed="${t===leave}">${esc(label)}</button>`;
+  }).join('');
+}
+$('chips').addEventListener('click', e=>{
+  const b=e.target.closest('.chip'); if(!b) return;
+  leave = LEAVE[+b.dataset.i]; renderChips(); fetchRoutes();
+});
+
+/* ---------- settings ---------- */
+function openSettings(){
+  $('key').value=store.get('key'); $('start').value=store.get('start'); $('dest').value=store.get('dest');
+  $('key').type='password'; $('show').textContent='Show';
+  $('dlg').showModal();
+}
+$('gear').addEventListener('click', openSettings);
+$('cancel').addEventListener('click', ()=>$('dlg').close());
+$('show').addEventListener('click', ()=>{
+  const k=$('key'); k.type = k.type==='password'?'text':'password'; $('show').textContent = k.type==='password'?'Show':'Hide';
+});
+$('forget').addEventListener('click', ()=>{ store.set('key',''); location.reload(); });
+$('form').addEventListener('submit', e=>{
+  e.preventDefault();
+  const oldKey=store.get('key'), newKey=$('key').value.trim();
+  store.set('key', newKey); store.set('start', $('start').value.trim()); store.set('dest', $('dest').value.trim());
+  $('dlg').close();
+  if(newKey!==oldKey){ location.reload(); return; }
+  updateSub(); fetchRoutes();
+});
+
+function updateSub(){
+  $('sub').textContent = (store.get('start') && store.get('dest')) ? 'Start to destination' : 'Add your addresses in settings';
+}
+
+/* ---------- maps loading ---------- */
+const NIGHT = [
+  {elementType:'geometry',stylers:[{color:'#0d1220'}]},
+  {elementType:'labels.text.fill',stylers:[{color:'#8a96ad'}]},
+  {elementType:'labels.text.stroke',stylers:[{color:'#0a0d14'}]},
+  {featureType:'administrative',elementType:'geometry.stroke',stylers:[{color:'#24304a'}]},
+  {featureType:'poi',stylers:[{visibility:'off'}]},
+  {featureType:'transit',stylers:[{visibility:'off'}]},
+  {featureType:'road',elementType:'geometry',stylers:[{color:'#1b2335'}]},
+  {featureType:'road',elementType:'labels.icon',stylers:[{visibility:'off'}]},
+  {featureType:'road.arterial',elementType:'geometry',stylers:[{color:'#222c42'}]},
+  {featureType:'road.highway',elementType:'geometry',stylers:[{color:'#2b3752'}]},
+  {featureType:'road.highway',elementType:'labels.text.fill',stylers:[{color:'#c3cde0'}]},
+  {featureType:'water',elementType:'geometry',stylers:[{color:'#071a2c'}]},
+  {featureType:'landscape.natural',elementType:'geometry',stylers:[{color:'#0f1626'}]}
+];
+
+function loadMaps(key){
+  if(mapsLoading) return; mapsLoading=true;
+  window.gm_authFailure = ()=>{
+    setMsg('Google rejected this key. Check that billing is on, the Maps JavaScript API is enabled, and this site\'s address is in the key\'s website restrictions.');
+    $('via').textContent='Key problem';
+  };
+  window.__dhInit = initMap;
+  const s=document.createElement('script');
+  s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&v=weekly&loading=async&callback=__dhInit';
+  s.async=true;
+  s.onerror=()=>setMsg('Could not load Google Maps. Check your connection and try again.');
+  document.head.appendChild(s);
+}
+
+function initMap(){
+  bumpUsage('map');
+  $('empty').hidden=true;
+  map = new google.maps.Map($('map'), {
+    center:{lat:39.5,lng:-98.35}, zoom:4, styles:NIGHT,
+    disableDefaultUI:true, zoomControl:true, gestureHandling:'greedy', clickableIcons:false,
+    backgroundColor:'#0a0d14'
+  });
+  traffic = new google.maps.TrafficLayer({autoRefresh:true});
+  traffic.setMap(map);
+  fetchRoutes();
+}
+
+/* ---------- routes ---------- */
+async function fetchRoutes(){
+  const key=store.get('key'); if(!key||!map||busy) return;
+  busy=true; $('refresh').classList.add('spin'); setMsg('');
+  const start=store.get('start'), dest=store.get('dest');
+  if(!start || !dest){
+    busy=false; $('refresh').classList.remove('spin');
+    $('via').textContent='Add your start and destination';
+    setMsg('Open settings (gear, top right) and enter your start and destination addresses.');
+    return;
+  }
+  const body={
+    origin:{address:start},
+    destination:{address:dest},
+    travelMode:'DRIVE',
+    routingPreference:'TRAFFIC_AWARE',
+    computeAlternativeRoutes:true,
+    extraComputations:['TRAFFIC_ON_POLYLINE'],
+    languageCode:'en-US', units:'IMPERIAL'
+  };
+  const ld=leaveDate(leave);
+  if(ld) body.departureTime = ld.toISOString();
+  try{
+    const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'X-Goog-Api-Key':key,
+        'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.description,routes.routeLabels,routes.travelAdvisory.speedReadingIntervals'
+      },
+      body:JSON.stringify(body)
+    });
+    bumpUsage('route');
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok){
+      const m = j.error && j.error.message ? j.error.message : ('HTTP '+r.status);
+      setMsg('Google could not compute the route: '+m+(r.status===403?' (Is the Routes API enabled and allowed on this key?)':''));
+      return;
+    }
+    if(!j.routes || !j.routes.length){ setMsg('No route found. Check the addresses in settings.'); return; }
+    routes = j.routes.map(x=>({
+      dur:secs(x.duration), base:secs(x.staticDuration), dist:x.distanceMeters||0,
+      via:x.description||'Route', path:decode(x.polyline.encodedPolyline),
+      speed:(x.travelAdvisory&&x.travelAdvisory.speedReadingIntervals)||[]
+    })).sort((a,b)=>a.dur-b.dur);
+    sel=0; draw(true); render();
+    $('upd').textContent = 'Updated '+fmtTime(new Date());
+  }catch(err){
+    setMsg('Could not reach Google: '+(err&&err.message||err));
+  }finally{
+    busy=false; $('refresh').classList.remove('spin');
+  }
+}
+
+function clearDrawn(){ drawn.forEach(o=>o.setMap(null)); drawn=[]; }
+
+function line(path, opts){ const p=new google.maps.Polyline(Object.assign({path, map, geodesic:false}, opts)); drawn.push(p); return p; }
+
+function draw(fit){
+  clearDrawn();
+  routes.forEach((r,i)=>{
+    if(i===sel) return;
+    const p=line(r.path,{strokeColor:'#a48bff',strokeOpacity:.55,strokeWeight:6,zIndex:5,clickable:true});
+    p.addListener('click', ()=>{ sel=i; draw(false); render(); });
+  });
+  const r=routes[sel]; if(!r) return;
+  line(r.path,{strokeColor:'#29e6ff',strokeOpacity:.25,strokeWeight:16,zIndex:8,clickable:false});
+  line(r.path,{strokeColor:'#05080f',strokeOpacity:1,strokeWeight:9,zIndex:9,clickable:false});
+  if(r.speed.length){
+    r.speed.forEach(sv=>{
+      const a=sv.startPolylinePointIndex||0, b=(sv.endPolylinePointIndex??r.path.length-1);
+      line(r.path.slice(a,b+1),{strokeColor:SPEED[sv.speed]||'#29e6ff',strokeOpacity:1,strokeWeight:5,zIndex:10,clickable:false});
+    });
+  } else {
+    line(r.path,{strokeColor:'#29e6ff',strokeOpacity:1,strokeWeight:5,zIndex:10,clickable:false});
+  }
+  const dot = (c)=>({path:google.maps.SymbolPath.CIRCLE,scale:7,fillColor:c,fillOpacity:1,strokeColor:'#05080f',strokeWeight:3});
+  line(r.path,{strokeOpacity:0,zIndex:11,clickable:false,icons:[{icon:dot('#eef2f8'),offset:'0%'},{icon:dot('#29e6ff'),offset:'100%'}]});
+  if(fit){
+    const bnd=new google.maps.LatLngBounds(); routes.forEach(x=>x.path.forEach(p=>bnd.extend(p)));
+    const wide = window.innerWidth>=760;
+    map.fitBounds(bnd, wide ? {top:80,bottom:40,left:420,right:40} : {top:90,bottom:Math.round($('sheet').offsetHeight)+10,left:30,right:30});
+  }
+}
+
+function delayClass(r){ const x=r.base? r.dur/r.base : 1; return x<1.15?'go':x<1.4?'slow':'jam'; }
+
+function render(){
+  const r=routes[sel]; if(!r) return;
+  $('dur').textContent = fmtDur(r.dur);
+  const extra = Math.max(0, r.dur - r.base);
+  const pill=$('delay'); pill.hidden=false; pill.className='pill '+delayClass(r);
+  pill.textContent = extra<60 ? 'No traffic delay' : '+'+fmtDur(extra)+' traffic';
+  $('via').textContent = 'via '+r.via;
+  const start = leaveDate(leave) || new Date();
+  const arrive = new Date(start.getTime()+r.dur*1000);
+  $('meta').innerHTML = `<span>${esc(leave?'Leave '+fmtTime(start)+', ':'')}arrive ${esc(fmtTime(arrive))}</span> · <span>${esc(miles(r.dist))}</span> · <span>${esc(fmtDur(r.base))} with no traffic</span>`;
+  $('altsH').hidden = routes.length<2;
+  $('alts').innerHTML = routes.length<2 ? '' : routes.map((x,i)=>{
+    const d=x.dur-routes[0].dur;
+    return `<button class="alt" data-i="${i}" aria-pressed="${i===sel}"><i></i>
+      <span class="n">${esc(x.via)}<small>${esc(miles(x.dist))}${i===0?' · fastest':''}</small></span>
+      <span class="t">${esc(fmtDur(x.dur))}<small class="pill ${delayClass(x)}" style="padding:0;background:none">${i===0?'&nbsp;':'+'+esc(fmtDur(d))}</small></span></button>`;
+  }).join('');
+}
+$('alts').addEventListener('click', e=>{
+  const b=e.target.closest('.alt'); if(!b) return; sel=+b.dataset.i; draw(false); render();
+});
+
+/* ---------- refresh ---------- */
+$('refresh').addEventListener('click', ()=>{ if(map) fetchRoutes(); else openSettings(); });
+function setAuto(on){
+  store.set('auto', on?'1':''); clearInterval(timer); timer=null;
+  if(on) timer=setInterval(()=>{ if(document.visibilityState==='visible') fetchRoutes(); }, AUTO_MS);
+}
+$('auto').addEventListener('change', e=>setAuto(e.target.checked));
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && $('auto').checked) fetchRoutes(); });
+
+/* ---------- start ---------- */
+renderChips(); updateSub(); showUsage();
+$('auto').checked = !!store.get('auto'); setAuto($('auto').checked);
+const key=store.get('key');
+if(key) loadMaps(key); else { $('meta').textContent='Add your Google Maps key in settings to load live traffic.'; }
+}
+</script>
+</body>
+</html>
